@@ -271,6 +271,8 @@ class GraphImpl::impl {
 			throw Exception{ Exception::INVALID_DESCRIPTOR, "filter must have non-zero plane count" };
 		if (desc.num_planes > FILTER_MAX_PLANES)
 			throw Exception{ Exception::INVALID_DESCRIPTOR, "maximum number of filter outputs exceeded" };
+		if (!desc.step)
+			throw Exception{ Exception::INVALID_DESCRIPTOR, "filter step must be positive" };
 
 		validate_plane_desc(desc.format);
 
@@ -322,6 +324,13 @@ class GraphImpl::impl {
 		result.step = sim.step();
 		result.no_tiling = sim.no_tiling();
 
+		auto increment_tmp_size = [&](size_t sz)
+		{
+			if (result.tmp_size + sz < result.tmp_size)
+				throw Exception{ Exception::OUT_OF_MEMORY, "graph working set too large" };
+			result.tmp_size += sz;
+		};
+
 		for (const auto &node : m_nodes) {
 			node_id id = node->id();
 			SimulationResult::node_result &node_result = result.nodes[id];
@@ -355,16 +364,16 @@ class GraphImpl::impl {
 					size_t rowsize = (static_cast<size_t>(desc.width) * desc.bytes_per_sample + ALIGNMENT_MASK) & ~static_cast<size_t>(ALIGNMENT_MASK);
 					node_result.cache_size_bytes[p] = static_cast<size_t>(buffer_lines) * rowsize;
 					node_result.cache_stride[p] = rowsize;
-					result.tmp_size += node_result.cache_size_bytes[p];
+					increment_tmp_size(node_result.cache_size_bytes[p]);
 				}
 				node_result.cache_mask[p] = mask;
 			}
 
 			node_result.context_size = (sim.context_size(id) + ALIGNMENT_MASK) & ~static_cast<size_t>(ALIGNMENT_MASK);
 			node_result.initial_cursor = sim.cursor_min(id);
-			result.tmp_size += node_result.context_size;
+			increment_tmp_size(node_result.context_size);
 		}
-		result.tmp_size += sim.scratchpad_size();
+		increment_tmp_size(sim.scratchpad_size());
 		result.scratchpad_size = sim.scratchpad_size();
 
 		// Cache footprint also includes the endpoints.
@@ -687,27 +696,31 @@ public:
 				resolved_deps[p].first->add_ref(resolved_deps[p].second);
 			}
 
-			std::unique_ptr<Node> node = make_sink_node(next_node_id(), num_planes, resolved_deps.data());
-			node_id id = node->id();
-			add_node(std::move(node));
-			m_sink_id = id;
+			try {
+				std::unique_ptr<Node> node = make_sink_node(next_node_id(), num_planes, resolved_deps.data());
+				node_id id = node->id();
+				add_node(std::move(node));
+				m_sink_id = id;
 
-			// Compilation is irreversible. Run any steps that could fail upfront.
-			sim = begin_compile(num_planes);
+				// Compilation is irreversible. Run any steps that could fail upfront.
+				sim = begin_compile(num_planes);
+			} catch (...) {
+				// Delete invalid simulation results.
+				for (unsigned p = 0; p < num_planes; ++p) {
+					m_planar_simulation_result[p].reset();
+				}
+				m_simulation_result.reset();
+
+				// Unreference the output nodes.
+				for (unsigned p = 0; p < num_planes; ++p) {
+					resolved_deps[p].first->dec_ref(resolved_deps[p].second);
+					if (resolved_deps[p] != original_resolved_deps[p])
+						original_resolved_deps[p].first->dec_ref(original_resolved_deps[p].second);
+				}
+
+				throw;
+			}
 		} catch (...) {
-			// Delete invalid simulation results.
-			for (unsigned p = 0; p < num_planes; ++p) {
-				m_planar_simulation_result[p].reset();
-			}
-			m_simulation_result.reset();
-
-			// Unreference the output nodes.
-			for (unsigned p = 0; p < num_planes; ++p) {
-				resolved_deps[p].first->dec_ref(resolved_deps[p].second);
-				if (resolved_deps[p] != original_resolved_deps[p])
-					original_resolved_deps[p].first->dec_ref(original_resolved_deps[p].second);
-			}
-
 			// Remove inserted copy and sink nodes.
 			m_nodes.resize(original_node_count);
 			m_sink_id = null_node;

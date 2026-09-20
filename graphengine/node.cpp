@@ -87,6 +87,9 @@ public:
 
 	void trace_access_pattern(Simulation *sim, unsigned first_row, unsigned last_row, unsigned plane) const noexcept override
 	{
+		assert(first_row <= last_row);
+		assert(last_row <= m_desc[plane].height);
+
 		// Normalize row addresses.
 		first_row <<= m_subsample_h[plane];
 		first_row = first_row - first_row % m_step;
@@ -244,22 +247,22 @@ public:
 		for (; cursor < last_row; cursor += m_step) {
 			switch (m_num_planes) {
 			case 4:
-				m_parents[0].first->process(state, (cursor + m_step) >> m_subsample_h[0], 0);
-				m_parents[1].first->process(state, (cursor + m_step) >> m_subsample_h[1], 1);
-				m_parents[2].first->process(state, (cursor + m_step) >> m_subsample_h[2], 2);
-				m_parents[3].first->process(state, (cursor + m_step) >> m_subsample_h[3], 3);
+				m_parents[0].first->process(state, (cursor + m_step) >> m_subsample_h[0], m_parents[0].second);
+				m_parents[1].first->process(state, (cursor + m_step) >> m_subsample_h[1], m_parents[1].second);
+				m_parents[2].first->process(state, (cursor + m_step) >> m_subsample_h[2], m_parents[2].second);
+				m_parents[3].first->process(state, (cursor + m_step) >> m_subsample_h[3], m_parents[3].second);
 				break;
 			case 3:
-				m_parents[0].first->process(state, (cursor + m_step) >> m_subsample_h[0], 0);
-				m_parents[1].first->process(state, (cursor + m_step) >> m_subsample_h[1], 1);
-				m_parents[2].first->process(state, (cursor + m_step) >> m_subsample_h[2], 2);
+				m_parents[0].first->process(state, (cursor + m_step) >> m_subsample_h[0], m_parents[0].second);
+				m_parents[1].first->process(state, (cursor + m_step) >> m_subsample_h[1], m_parents[1].second);
+				m_parents[2].first->process(state, (cursor + m_step) >> m_subsample_h[2], m_parents[2].second);
 				break;
 			case 2:
-				m_parents[0].first->process(state, (cursor + m_step) >> m_subsample_h[0], 0);
-				m_parents[1].first->process(state, (cursor + m_step) >> m_subsample_h[1], 1);
+				m_parents[0].first->process(state, (cursor + m_step) >> m_subsample_h[0], m_parents[0].second);
+				m_parents[1].first->process(state, (cursor + m_step) >> m_subsample_h[1], m_parents[1].second);
 				break;
 			case 1:
-				m_parents[0].first->process(state, (cursor + m_step) >> m_subsample_h[0], 0);
+				m_parents[0].first->process(state, (cursor + m_step) >> m_subsample_h[0], m_parents[0].second);
 				break;
 			default:
 				break;
@@ -401,6 +404,9 @@ public:
 
 	void trace_access_pattern(Simulation *sim, unsigned first_row, unsigned last_row, unsigned) const noexcept override
 	{
+		assert(first_row <= last_row);
+		assert(last_row <= m_filter_desc->format.height);
+
 		unsigned uninitialized_first_row = first_row;
 
 		if (m_filter_desc->flags.stateful || m_filter_desc->flags.entire_col)
