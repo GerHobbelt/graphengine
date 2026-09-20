@@ -25,6 +25,13 @@ namespace graphengine {
 namespace GRAPHENGINE_IMPL_NAMESPACE {
 
 class Simulation {
+public:
+	struct NodeInterface {
+		virtual ~NodeInterface() = default;
+
+		virtual unsigned node_subsample_h(node_id id, unsigned plane) const = 0;
+	};
+private:
 	struct node_state {
 		size_t context_size;
 		unsigned cursor;
@@ -35,16 +42,18 @@ class Simulation {
 	};
 
 	std::vector<node_state> m_node_state;
+	const NodeInterface *m_nodes;
 	size_t m_scratchpad_size;
-	const Node *m_sink;
 	unsigned m_step;
+	bool m_planar;
 	bool m_no_tiling;
 public:
-	explicit Simulation(size_t num_nodes, const Node *sink) :
+	explicit Simulation(size_t num_nodes, const NodeInterface *nodes) :
 		m_node_state(num_nodes),
+		m_nodes{ nodes },
 		m_scratchpad_size{},
-		m_sink{ sink },
 		m_step{ 1 },
+		m_planar{},
 		m_no_tiling{}
 	{}
 
@@ -53,6 +62,7 @@ public:
 		m_node_state.assign(m_node_state.size(), node_state{});
 		m_scratchpad_size = 0;
 		m_step = 1;
+		m_planar = false;
 	}
 
 	bool is_live(node_id id, node_id cache_id, unsigned row, unsigned plane = 0) const
@@ -60,8 +70,7 @@ public:
 		const node_state &state = m_node_state[id];
 		const node_state &cache_state = m_node_state[cache_id];
 
-		if (cache_id == m_sink->id())
-			row <<= m_sink->subsample_h(plane);
+		row <<= m_nodes->node_subsample_h(id, plane);
 
 		return state.cursor_valid && row < state.cursor && row >= cache_state.cursor_head - cache_state.live_range;
 	}
@@ -82,6 +91,8 @@ public:
 	size_t scratchpad_size() const { return m_scratchpad_size; }
 
 	unsigned step() const { return m_step; }
+
+	bool planar() const { return m_planar; }
 
 	bool no_tiling() const { return m_no_tiling; }
 
@@ -109,16 +120,16 @@ public:
 	{
 		node_state &cache_state = m_node_state[cache_id];
 
-		if (cache_id == m_sink->id()) {
-			first <<= m_sink->subsample_h(plane);
-			last <<= m_sink->subsample_h(plane);
-		}
+		first <<= m_nodes->node_subsample_h(cache_id, plane);
+		last <<= m_nodes->node_subsample_h(cache_id, plane);
 
 		cache_state.cursor_head = std::max(cache_state.cursor_head, last);
 		cache_state.live_range = std::max(cache_state.live_range, cache_state.cursor_head - first);
 	}
 
 	void update_step(unsigned step) { m_step = std::max(m_step, step); }
+
+	void set_planar() { m_planar = true; }
 
 	void set_no_tiling() { m_no_tiling = true; }
 };
