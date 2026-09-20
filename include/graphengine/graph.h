@@ -116,6 +116,10 @@ public:
 	 * subsampled by a power-of-2. Defining a sink finalizes the graph, and no
 	 * additional nodes may be created.
 	 *
+	 * If an error is thrown with reason {@p Exception::GRAPH_FAILED}, the
+	 * internal state of the graph is invalid, and no further operations can
+	 * be performed on the graph.
+	 *
 	 * @param num_planes number of output planes
 	 * @param[in] deps output plane handles
 	 * @return node id
@@ -171,7 +175,7 @@ public:
 	 *
 	 * @param[in] endpoints input/output buffers and callbacks
 	 * @param[out] tmp working memory
-	 * @throw Exception on callback error
+	 * @throw Exception on callback error or sink not defined
 	 * @see get_tmp_size()
 	 */
 	virtual void run(const Endpoint endpoints[], void *tmp) const = 0;
@@ -232,11 +236,13 @@ public:
 	 * the ids used by the main graph. Source mappings need not be provided for
 	 * source planes that are defined but not referenced.
 	 *
+	 * If an exception occurs, the main graph is in an indeterminate state.
+	 *
 	 * @param[out] graph graph
 	 * @param num_sources number of source mappings provided
 	 * @param[in] sources array of source mappings
 	 * @param[out] sinks array of sink mappings
-	 * @throw Exception on preconditions violated
+	 * @throw Exception on preconditions violated or internal error
 	 */
 	virtual void connect(Graph *graph, size_t num_sources, const Mapping sources[], Mapping sinks[]) const = 0;
 };
